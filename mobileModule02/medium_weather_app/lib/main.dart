@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'city.dart';
+import 'weather.dart';
 
 void main() {
   runApp(const WeatherApp());
@@ -32,8 +33,12 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final _searchController = TextEditingController();
-  String _location = '';
   List<City> _suggestions = [];
+
+  // The last search result, shared by the 3 tabs
+  City? _city;
+  Map<String, dynamic>? _weather;
+  String _message = '';
 
   // These stop a slow, old answer from replacing a newer one
   int _request = 0;
@@ -51,9 +56,16 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  void _show(String text) {
-    setState(() => _location = text);
+  // Shows a message instead of the weather
+  void _showMessage(String text) {
+    setState(() {
+      _message = text;
+      _city = null;
+      _weather = null;
+    });
   }
+
+  bool _isOld(int request) => !mounted || request != _request;
 
   void _closeSuggestions() {
     _typing++;
@@ -77,12 +89,26 @@ class _HomePageState extends State<HomePage> {
     setState(() => _suggestions = cities);
   }
 
+  Future<void> _loadWeather(City city, int request) async {
+    try {
+      final weather = await fetchWeather(city);
+      if (_isOld(request)) return;
+
+      setState(() {
+        _city = city;
+        _weather = weather;
+      });
+    } catch (e) {
+      if (!_isOld(request)) _showMessage('Could not get the weather.');
+    }
+  }
+
   void _selectCity(City city) {
-    _request++;
     _searchController.clear();
     FocusScope.of(context).unfocus();
     _closeSuggestions();
-    _show('${city.name}\n${city.area}');
+    _showMessage('Loading...');
+    _loadWeather(city, ++_request);
   }
 
   Future<void> _search(String value) async {
@@ -91,19 +117,19 @@ class _HomePageState extends State<HomePage> {
 
     final request = ++_request;
     _closeSuggestions();
+    _showMessage('Loading...');
 
     try {
       final cities = await searchCities(query);
-      if (!mounted || request != _request) return;
+      if (_isOld(request)) return;
 
       if (cities.isEmpty) {
-        _show('City not found.');
+        _showMessage('City not found.');
       } else {
         _selectCity(cities.first);
       }
     } catch (e) {
-      if (!mounted || request != _request) return;
-      _show('Could not connect to the server.');
+      if (!_isOld(request)) _showMessage('Could not connect to the server.');
     }
   }
 
@@ -116,33 +142,30 @@ class _HomePageState extends State<HomePage> {
     final request = ++_request;
     _searchController.clear();
     _closeSuggestions();
-    _show('Locating...');
+    _showMessage('Locating...');
 
-    final result = await _findLocation();
-
-    if (!mounted || request != _request) return;
-    _show(result);
-  }
-
-  Future<String> _findLocation() async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        return 'Location is turned off. Search for a city instead.';
-      }
-
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
+      if (_isOld(request)) return;
+
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        return 'No access to your location. Search for a city instead.';
+        _showMessage('No access to your location. Search for a city instead.');
+        return;
       }
 
       final position = await Geolocator.getCurrentPosition();
-      return '${position.latitude}, ${position.longitude}';
+      final city = await cityAt(position.latitude, position.longitude);
+      if (_isOld(request)) return;
+
+      await _loadWeather(city, request);
     } catch (e) {
-      return 'Could not get your location. Search for a city instead.';
+      if (!_isOld(request)) {
+        _showMessage('Could not get your location. Search for a city instead.');
+      }
     }
   }
 
@@ -209,29 +232,67 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildTab(String title) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 36,
-                fontWeight: FontWeight.bold,
-                color: Colors.blue,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _location,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18),
-            ),
-          ],
+    final city = _city;
+    final weather = _weather;
+
+    if (city == null || weather == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('$title\n$_message', textAlign: TextAlign.center),
         ),
-      ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text(
+          '${city.name}\n${city.area}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 22, color: Colors.blue),
+        ),
+        const SizedBox(height: 24),
+        if (title == 'Currently') ..._currently(weather['current']),
+        if (title == 'Today') ..._today(weather['hourly']),
+        if (title == 'Weekly') ..._weekly(weather['daily']),
+      ],
     );
+  }
+
+  List<Widget> _currently(Map<String, dynamic> now) {
+    return [
+      Text(
+        '${now['temperature_2m']} °C',
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 48),
+      ),
+      Text(describe(now['weather_code']), textAlign: TextAlign.center),
+      Text('Wind: ${now['wind_speed_10m']} km/h', textAlign: TextAlign.center),
+    ];
+  }
+
+  List<Widget> _today(Map<String, dynamic> hours) {
+    return [
+      for (var i = 0; i < 24; i++)
+        ListTile(
+          leading: Text(hours['time'][i].substring(11)),
+          title: Text(
+              '${hours['temperature_2m'][i]} °C, ${describe(hours['weather_code'][i])}'),
+          subtitle: Text('Wind: ${hours['wind_speed_10m'][i]} km/h'),
+        ),
+    ];
+  }
+
+  List<Widget> _weekly(Map<String, dynamic> days) {
+    return [
+      for (var i = 0; i < days['time'].length; i++)
+        ListTile(
+          leading: Text(days['time'][i]),
+          title: Text(describe(days['weather_code'][i])),
+          subtitle: Text(
+              'Min ${days['temperature_2m_min'][i]} °C, max ${days['temperature_2m_max'][i]} °C'),
+        ),
+    ];
   }
 }
