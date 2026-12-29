@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'city.dart';
 
 void main() {
   runApp(const WeatherApp());
@@ -32,9 +33,11 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final _searchController = TextEditingController();
   String _location = '';
+  List<City> _suggestions = [];
 
-  // Goes up on every new action, so a slow GPS answer can't replace a newer search
+  // These stop a slow, old answer from replacing a newer one
   int _request = 0;
+  int _typing = 0;
 
   @override
   void initState() {
@@ -52,28 +55,71 @@ class _HomePageState extends State<HomePage> {
     setState(() => _location = text);
   }
 
-  void _search(String value) {
-    final city = value.trim();
-    if (city.isEmpty) return;
+  void _closeSuggestions() {
+    _typing++;
+    setState(() => _suggestions = []);
+  }
 
+  Future<void> _onTyping(String value) async {
+    final typing = ++_typing;
+    final query = value.trim();
+    var cities = <City>[];
+
+    if (query.isNotEmpty) {
+      try {
+        cities = await searchCities(query);
+      } catch (e) {
+        // Error messages come in ex03
+      }
+    }
+
+    if (!mounted || typing != _typing) return;
+    setState(() => _suggestions = cities);
+  }
+
+  void _selectCity(City city) {
     _request++;
-    _show(city);
+    _searchController.clear();
+    FocusScope.of(context).unfocus();
+    _closeSuggestions();
+    _show('${city.name}\n${city.area}');
+  }
+
+  Future<void> _search(String value) async {
+    final query = value.trim();
+    if (query.isEmpty) return;
+
+    final request = ++_request;
+    _closeSuggestions();
+
+    try {
+      final cities = await searchCities(query);
+      if (!mounted || request != _request) return;
+
+      if (cities.isEmpty) {
+        _show('City not found.');
+      } else {
+        _selectCity(cities.first);
+      }
+    } catch (e) {
+      if (!mounted || request != _request) return;
+      _show('Could not connect to the server.');
+    }
   }
 
   void _clearSearch() {
-    _request++;
     _searchController.clear();
-    _show('');
+    _closeSuggestions();
   }
 
   Future<void> _useMyLocation() async {
     final request = ++_request;
     _searchController.clear();
+    _closeSuggestions();
     _show('Locating...');
 
     final result = await _findLocation();
 
-    // Ignore the answer if the screen closed or something newer happened
     if (!mounted || request != _request) return;
     _show(result);
   }
@@ -108,6 +154,7 @@ class _HomePageState extends State<HomePage> {
         appBar: AppBar(
           title: TextField(
             controller: _searchController,
+            onChanged: _onTyping,
             onSubmitted: _search,
             decoration: InputDecoration(
               hintText: 'Search city...',
@@ -125,13 +172,15 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
-        body: TabBarView(
-          children: [
-            _buildTab('Currently'),
-            _buildTab('Today'),
-            _buildTab('Weekly'),
-          ],
-        ),
+        body: _suggestions.isEmpty
+            ? TabBarView(
+                children: [
+                  _buildTab('Currently'),
+                  _buildTab('Today'),
+                  _buildTab('Weekly'),
+                ],
+              )
+            : _buildSuggestions(),
         bottomNavigationBar: const TabBar(
           labelColor: Colors.blue,
           indicatorColor: Colors.blue,
@@ -142,6 +191,20 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildSuggestions() {
+    return ListView(
+      children: [
+        for (final city in _suggestions)
+          ListTile(
+            leading: const Icon(Icons.location_city, color: Colors.blue),
+            title: Text(city.name),
+            subtitle: Text(city.area),
+            onTap: () => _selectCity(city),
+          ),
+      ],
     );
   }
 
