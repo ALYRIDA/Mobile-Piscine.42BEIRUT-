@@ -3,6 +3,8 @@ import 'package:geolocator/geolocator.dart';
 import 'city.dart';
 import 'weather.dart';
 
+const noConnection = 'Connection problem. Check your internet and try again.';
+
 void main() {
   runApp(const WeatherApp());
 }
@@ -81,7 +83,7 @@ class _HomePageState extends State<HomePage> {
       try {
         cities = await searchCities(query);
       } catch (e) {
-        // Error messages come in ex03
+        if (mounted && typing == _typing) _showMessage(noConnection);
       }
     }
 
@@ -99,7 +101,7 @@ class _HomePageState extends State<HomePage> {
         _weather = weather;
       });
     } catch (e) {
-      if (!_isOld(request)) _showMessage('Could not get the weather.');
+      if (!_isOld(request)) _showMessage(noConnection);
     }
   }
 
@@ -129,7 +131,7 @@ class _HomePageState extends State<HomePage> {
         _selectCity(cities.first);
       }
     } catch (e) {
-      if (!_isOld(request)) _showMessage('Could not connect to the server.');
+      if (!_isOld(request)) _showMessage(noConnection);
     }
   }
 
@@ -158,10 +160,14 @@ class _HomePageState extends State<HomePage> {
       }
 
       final position = await Geolocator.getCurrentPosition();
-      final city = await cityAt(position.latitude, position.longitude);
-      if (_isOld(request)) return;
+      try {
+        final city = await cityAt(position.latitude, position.longitude);
+        if (_isOld(request)) return;
 
-      await _loadWeather(city, request);
+        await _loadWeather(city, request);
+      } catch (e) {
+        if (!_isOld(request)) _showMessage(noConnection);
+      }
     } catch (e) {
       if (!_isOld(request)) {
         _showMessage('Could not get your location. Search for a city instead.');

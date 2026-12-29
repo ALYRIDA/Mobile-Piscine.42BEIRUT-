@@ -24,7 +24,7 @@ Future<List<City>> searchCities(String query) async {
     'count': '5',
   });
 
-  final response = await http.get(url);
+  final response = await http.get(url).timeout(const Duration(seconds: 10));
   if (response.statusCode != 200) throw Exception('API error');
 
   final List results = jsonDecode(response.body)['results'] ?? [];

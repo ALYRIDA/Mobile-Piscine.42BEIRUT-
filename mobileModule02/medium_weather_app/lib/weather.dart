@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import 'city.dart';
 
 Future<Map<String, dynamic>> _getJson(Uri url) async {
-  final response = await http.get(url);
+  final response = await http.get(url).timeout(const Duration(seconds: 10));
   if (response.statusCode != 200) throw Exception('API error');
   return jsonDecode(response.body);
 }
