@@ -1,7 +1,10 @@
-# Module 02 - medium_weather_app
+# Module 03 - advanced_weather_app
 
-A Flutter weather app. It gets the weather for your GPS position or for a city
-you search, and shows it in 3 tabs: Currently, Today and Weekly.
+A weather app made with Flutter. It shows the weather for your GPS position or
+for a city you search, in 3 tabs: Currently, Today and Weekly.
+
+Module 02 connected the app to the APIs. Module 03 is about the design: the
+search bar, the background, the weather icons and the charts.
 
 ## Run
 
@@ -14,88 +17,99 @@ flutter run -d chrome
 
 | File | Role |
 |---|---|
-| `lib/main.dart` | The screen: search bar, location button, 3 tabs, messages |
+| `lib/main.dart` | The screen: search bar, background, 3 tabs, messages |
 | `lib/city.dart` | The `City` class and the city search API |
-| `lib/weather.dart` | The weather API, the GPS-to-city-name API, weather descriptions |
+| `lib/weather.dart` | The weather API, the descriptions and the icons |
+| `lib/chart.dart` | The temperature chart, used by Today and Weekly |
+| `lib/scroll_row.dart` | The list that scrolls sideways, used by Today and Weekly |
+| `assets/background.jpg` | The background image |
 
-## Where I call the APIs
+## How it works
 
-| API | What it does | Function | Called from (`lib/main.dart`) |
-|---|---|---|---|
-| Open-Meteo Geocoding | city name → list of cities with coordinates | `searchCities()` in `lib/city.dart` | `_onTyping()` and `_search()` |
-| Open-Meteo Forecast | coordinates → weather | `fetchWeather()` in `lib/weather.dart` | `_loadWeather()` |
-| BigDataCloud | GPS coordinates → city name | `cityAt()` in `lib/weather.dart` | `_useMyLocation()` |
-
-The GPS position is **not** an API call. It comes from the device with
-`Geolocator.getCurrentPosition()` in `_useMyLocation()`.
-
-None of these APIs needs a key.
-
-## Where I get the data as JSON
-
-The API answers with text in `response.body`. `jsonDecode()` turns this text
-into Dart Maps and Lists. This happens in two places.
-
-**1. City search:** `searchCities()` in `lib/city.dart`
-
-```dart
-final response = await http.get(url).timeout(const Duration(seconds: 10));
-if (response.statusCode != 200) throw Exception('API error');
-
-final List results = jsonDecode(response.body)['results'] ?? [];
-return results.map((json) => City.fromJson(json)).toList();
+```
+Search or GPS → API → JSON → _weather → setState() → 3 tabs
 ```
 
-If the city does not exist, the API sends no `results`, so `?? []` gives an
-empty list and the app shows "City not found."
-
-**2. Weather and GPS city name:** `_getJson()` in `lib/weather.dart`
-
-```dart
-final response = await http.get(url).timeout(const Duration(seconds: 10));
-if (response.statusCode != 200) throw Exception('API error');
-return jsonDecode(response.body);
-```
-
-`fetchWeather()` and `cityAt()` both use it.
-
-## Where I use the JSON
-
-`City.fromJson` reads `name`, `admin1` (the region), `country`, `latitude` and
-`longitude`.
-
-The weather is saved in `_weather`, and each tab reads its own part:
-
-| Tab | JSON part | Shows |
+| Tab | Data | Function in `lib/main.dart` |
 |---|---|---|
-| Currently | `weather['current']` | temperature, description, wind |
-| Today | `weather['hourly']` | time, temperature, description, wind |
-| Weekly | `weather['daily']` | date, min and max temperature, description |
+| Currently | `weather['current']` | `_currently()` |
+| Today | `weather['hourly']` | `_today()` |
+| Weekly | `weather['daily']` | `_weekly()` |
 
-The API sends the weather as a number (`weather_code`). `describe()` in
-`lib/weather.dart` turns it into text, for example `0` → "Clear".
+The 3 tabs use the same data from the last search, so changing tabs does not
+call the API again.
 
-## The full path of a search
+## Exercises
 
-1. The user types "Paris". `searchCities()` calls the geocoding API.
-2. The JSON becomes a list of `City` objects, shown as suggestions.
-3. The user picks one. `fetchWeather()` sends its coordinates to the forecast API.
-4. The JSON is saved in `_weather` with `setState()`.
-5. The screen rebuilds and the 3 tabs show the new weather.
+### ex00: Search bar
 
-## Errors
+The search bar has an icon and a hint, so the user knows to type a city. The
+suggestions update while typing. The city name is in bold, with the region and
+country below. The blue button uses the device location.
+
+- **Design:** `InputDecoration` for the search bar, `IconButton.filled` for the
+  location button, `ListView.separated` for the suggestions
+- **5 suggestions at most:** `searchCities()` sends `count=5` to the API
+- **Code:** `build()` and `_buildSuggestions()` in `lib/main.dart`
+
+### ex01: Background
+
+One image is placed behind the whole app. When the user changes tabs, only the
+content moves and the background stays fixed.
+
+- **Only once:** a single `Container` around the `Scaffold`, which is transparent
+- **Full screen:** `BoxFit.cover` fills the screen without stretching the image
+- **Readable text:** a dark `ColorFilter` on the image
+- **Code:** `build()` in `lib/main.dart`
+
+### ex02: Currently tab
+
+Shows the location, temperature, description, weather icon and wind speed. The
+temperature is the biggest, because it is what the user looks for first.
+
+- **Icon:** the API sends a number, `weather_code`. `iconFor()` turns it into an
+  icon and `describe()` turns it into text
+- **Source of the icons:** the Material Icons included with Flutter
+- **Code:** `_currently()` in `lib/main.dart`, `iconFor()` in `lib/weather.dart`
+
+### ex03: Today tab
+
+Shows a chart of the temperature and a scrollable list of the 24 hours, with the
+time, weather icon, temperature and wind speed.
+
+- **Chart:** made with the `fl_chart` package. Each hour is a point, where x is
+  the hour and y is the temperature
+- **24 hours:** the API sends 7 days of hours, and `sublist(0, 24)` keeps today
+- **Local time:** `timezone=auto` gives the hours of the city
+- **Code:** `_today()` in `lib/main.dart`, `lib/chart.dart`, `lib/scroll_row.dart`
+
+### ex04: Weekly tab
+
+Shows 7 days, starting today: a chart with two curves and a scrollable list with
+the day, weather icon, maximum and minimum temperatures.
+
+- **Two curves:** `curve()` is called twice, blue for the minimum and orange for
+  the maximum. The legend shows which is which
+- **Day names:** `names[DateTime.parse(date).weekday - 1]`. `weekday` goes from 1
+  to 7 and a list starts at 0, so we subtract 1
+- **Code:** `_weekly()` in `lib/main.dart`
+
+## APIs
+
+| API | What it does | Function |
+|---|---|---|
+| Open-Meteo Geocoding | city name → list of cities | `searchCities()` in `lib/city.dart` |
+| Open-Meteo Forecast | coordinates → weather | `fetchWeather()` in `lib/weather.dart` |
+| BigDataCloud | GPS coordinates → city name | `cityAt()` in `lib/weather.dart` |
+
+The GPS position comes from the device, with the `geolocator` package. None of
+these APIs needs a key.
+
+## Error messages
 
 | Problem | Message |
 |---|---|
 | Location permission denied | No access to your location. Search for a city instead. |
 | GPS not available | Could not get your location. Search for a city instead. |
 | City does not exist | City not found. |
-| No internet, API error, or no answer after 10 seconds | Connection problem. Check your internet and try again. |
-
-## See the raw JSON
-
-Open these in a browser:
-
-- City search: <https://geocoding-api.open-meteo.com/v1/search?name=Paris&count=5>
-- Weather: <https://api.open-meteo.com/v1/forecast?latitude=48.85&longitude=2.35&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_min,temperature_2m_max&timezone=auto>
-- GPS to city name: <https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=48.85&longitude=2.35&localityLanguage=en>
+| No internet or API error | Connection problem. Check your internet and try again. |
